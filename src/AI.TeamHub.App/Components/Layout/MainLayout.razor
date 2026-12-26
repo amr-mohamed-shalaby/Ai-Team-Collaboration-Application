@@ -1,0 +1,79 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject NavigationManager Navigation
+
+<div class="app-shell @(_darkMode ? "theme-dark" : "theme-light")">
+    <aside class="sidebar">
+        <div class="brand">
+            <div class="brand-mark">◎</div>
+            <div>
+                <div class="brand-name">AI Team Hub</div>
+                <div class="brand-caption">COLLABORATION CONTROL</div>
+            </div>
+        </div>
+
+        <div class="nav-label">WORKSPACE</div>
+        <NavLink href="/" Match="NavLinkMatch.All" class="nav-link" ActiveClass="nav-link-active">
+            <span class="nav-icon">⌂</span><span>Overview & project launcher</span>
+        </NavLink>
+
+        <div class="nav-label nav-label-spaced">TEAM MANAGEMENT</div>
+        <NavLink href="/team" class="nav-link" ActiveClass="nav-link-active"><span class="nav-icon">◉</span><span>Team & roles</span></NavLink>
+        <div class="nav-link nav-link-disabled"><span class="nav-icon">☷</span><span>Tasks & plans</span><span class="coming">NEXT</span></div>
+        <div class="nav-link nav-link-disabled"><span class="nav-icon">▤</span><span>Communication</span><span class="coming">NEXT</span></div>
+        <div class="nav-link nav-link-disabled"><span class="nav-icon">⌘</span><span>File ownership</span><span class="coming">NEXT</span></div>
+
+        <div class="sidebar-bottom">
+            <div class="phase-card">
+                <div class="phase-card-top"><span class="pulse-dot"></span> DEVELOPMENT BUILD</div>
+                <div class="phase-title">Team configuration</div>
+                <div class="phase-caption">Manage AI systems, model profiles, roles and fallback chains.</div>
+            </div>
+            <div class="sidebar-version">AI Team Hub <span>v0.2.0</span></div>
+        </div>
+    </aside>
+
+    <main class="main-panel">
+        <header class="topbar">
+            <div class="breadcrumbs"><span>Workspace</span><span class="crumb-separator">/</span><strong>@CurrentPageTitle</strong></div>
+            <div class="topbar-right"><span class="local-indicator"><span></span> Local workspace</span><button class="theme-toggle" title="Toggle appearance" @onclick="ToggleTheme">◐</button><div class="avatar">A</div></div>
+        </header>
+        <section class="content-area">
+            @Body
+        </section>
+    </main>
+</div>
+
+@code {
+    private bool _darkMode;
+    private string CurrentPageTitle = "Overview";
+
+    protected override void OnInitialized()
+    {
+        Navigation.LocationChanged += HandleLocationChanged;
+        UpdateCurrentPageTitle();
+    }
+
+    private void HandleLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs args)
+    {
+        _ = InvokeAsync(() =>
+        {
+            UpdateCurrentPageTitle();
+            StateHasChanged();
+        });
+    }
+
+    private void UpdateCurrentPageTitle()
+    {
+        var route = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/');
+        CurrentPageTitle = route.ToLowerInvariant() switch
+        {
+            "team" => "Team & roles",
+            _ => "Overview"
+        };
+    }
+
+    private void ToggleTheme() => _darkMode = !_darkMode;
+
+    public void Dispose() => Navigation.LocationChanged -= HandleLocationChanged;
+}

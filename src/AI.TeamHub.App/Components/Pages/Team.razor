@@ -1,0 +1,703 @@
+@page "/team"
+@using System.Text.Json
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.JSInterop
+@using AI.TeamHub.Domain.Configuration
+@inject WorkspaceSession WorkspaceSession
+@inject TeamConfigurationService ConfigurationService
+@inject ITaskReferenceScanner TaskReferenceScanner
+@inject NavigationManager Navigation
+@inject IJSRuntime JS
+
+<PageTitle>AI Team Hub — Team & Roles</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@_isDirty" OnBeforeInternalNavigation="ConfirmInternalNavigationAsync" />
+
+@if (WorkspaceSession.SelectedProject is null)
+{
+    <section class="team-empty-state">
+        <div class="team-empty-icon">◎</div>
+        <div class="eyebrow">NO PROJECT SELECTED</div>
+        <h1>Open a project first</h1>
+        <p>Team configuration belongs to a project workspace. Open a project from the launcher, then return here to manage its AI team.</p>
+        <button class="button button-primary" @onclick='() => Navigation.NavigateTo("/")'>Go to project launcher <span>→</span></button>
+    </section>
+}
+else if (WorkspaceSession.Detection?.Status != WorkspaceDetectionStatus.Ready)
+{
+    <section class="team-empty-state">
+        <div class="team-empty-icon warning">!</div>
+        <div class="eyebrow">WORKSPACE NOT READY</div>
+        <h1>This workspace cannot be configured yet</h1>
+        <p>The selected project must have a valid AI Team workspace. Return to the launcher to inspect or initialize it.</p>
+        <button class="button button-primary" @onclick='() => Navigation.NavigateTo("/")'>Back to project launcher</button>
+    </section>
+}
+else if (_isLoading)
+{
+    <div class="team-loading"><span class="spinner"></span><div><strong>Loading team configuration…</strong><p>Reading .ai-team/CONFIG.yaml</p></div></div>
+}
+else if (_configuration is null)
+{
+    <div class="alert alert-error"><strong>Configuration unavailable</strong><p>@_loadError</p><button class="button button-secondary" @onclick="LoadAsync">Retry</button></div>
+}
+else
+{
+    <div class="team-page">
+        <div class="team-page-heading">
+            <div>
+                <div class="eyebrow">TEAM MANAGEMENT · @_configuration.TeamName.ToUpperInvariant()</div>
+                <h1>Team & roles</h1>
+                <p class="page-subtitle">Configure AI systems, model profiles, responsibilities and role-specific fallback order.</p>
+                <div class="team-project-path"><span class="local-dot"></span>@WorkspaceSession.SelectedProject.ProjectPath</div>
+            </div>
+            <div class="team-heading-actions">
+                <span class="save-state @(_isDirty ? "dirty" : "saved")">@(_isDirty ? "Unsaved changes" : "All changes saved")</span>
+                <button class="button button-secondary" @onclick="RequestReloadAsync" disabled="@_isSaving">Reload</button>
+                <button class="button button-primary" @onclick="SaveAsync" disabled="@(!_isDirty || _isSaving)">@( _isSaving ? "Saving…" : "Save configuration")</button>
+            </div>
+        </div>
+
+        @if (!_skillConfigurationReferenceReady)
+        {
+            <div class="configuration-note configuration-warning"><strong>Shared skill update recommended</strong><br />The default collaboration skill location does not appear to reference <code>team-configuration.md</code>. AI Team Hub can still edit its configuration, but agents may not interpret the new role permissions and model-profile rules until the shared skill is updated. Existing skill files are never overwritten automatically.</div>
+        }
+        @if (_saveMessage is not null)
+        {
+            <div class="alert @(_saveSucceeded ? "alert-success" : "alert-error")"><span class="alert-icon">@(_saveSucceeded ? "✓" : "!")</span><div><strong>@(_saveSucceeded ? "Configuration saved" : "Save was not completed")</strong><p>@_saveMessage</p></div><button class="alert-close" @onclick="() => _saveMessage = null">×</button></div>
+        }
+        @if (_confirmReload)
+        {
+            <div class="inline-confirm"><div><strong>Discard unsaved changes?</strong><p>Reloading will replace the current editor values with the latest contents of .ai-team/CONFIG.yaml.</p></div><button class="button button-secondary button-small" @onclick="() => _confirmReload = false">Keep editing</button><button class="button button-danger button-small" @onclick="ConfirmReloadAsync">Discard and reload</button></div>
+        }
+        @if (_validationIssues.Count > 0)
+        {
+            <div class="team-validation"><strong>Please resolve these issues before saving:</strong><ul>@foreach (var issue in _validationIssues){<li>@issue.Message</li>}</ul></div>
+        }
+
+        <div class="team-name-editor"><div><strong>Team name</strong><small>This name appears in the shared collaboration workspace.</small></div><input class="team-input" @bind="_configuration.TeamName" maxlength="100" /></div>
+
+        <div class="team-summary-grid">
+            <div class="team-stat-card"><span>AI systems</span><strong>@_configuration.Agents.Count</strong><small>@_configuration.Agents.Count(x => x.Enabled) enabled</small></div>
+            <div class="team-stat-card"><span>Model profiles</span><strong>@_configuration.ModelProfiles.Count</strong><small>@_configuration.ModelProfiles.Count(x => x.Enabled) enabled</small></div>
+            <div class="team-stat-card"><span>Roles</span><strong>@_configuration.Roles.Count</strong><small>@_configuration.Roles.Count(x => x.Enabled) enabled</small></div>
+            <div class="team-stat-card"><span>Role fallback chains</span><strong>@_configuration.Roles.Count</strong><small>Maintained independently per role</small></div>
+        </div>
+
+        <div class="team-tabs" role="tablist" aria-label="Team configuration sections">
+            <button class="team-tab @TabClassAgents" @onclick="SelectAgentsTab"><span>◉</span> AI systems <em>@_configuration.Agents.Count</em></button>
+            <button class="team-tab @TabClassModels" @onclick="SelectModelsTab"><span>◇</span> Models <em>@_configuration.ModelProfiles.Count</em></button>
+            <button class="team-tab @TabClassRoles" @onclick="SelectRolesTab"><span>☷</span> Roles & fallbacks <em>@_configuration.Roles.Count</em></button>
+        </div>
+
+        @if (_activeTab == "agents")
+        {
+            <div class="team-workspace-grid">
+                <section class="team-list-panel">
+                    <div class="team-panel-heading"><div><h2>AI systems</h2><p>Platforms and interfaces that can participate in the team.</p></div><button class="button button-small button-primary" @onclick="AddAgent">＋ Add system</button></div>
+                    @if (_configuration.Agents.Count == 0)
+                    {
+                        <div class="team-list-empty">No AI systems configured. Add Codex, OpenCode, Claude, ChatGPT, Antigravity or another interface.</div>
+                    }
+                    else
+                    {
+                        @foreach (var agent in _configuration.Agents.OrderBy(x => x.Label))
+                        {
+                            <button class="team-entity-row @(_selectedAgentId == agent.Id ? "selected" : "")" @onclick="() => SelectAgent(agent.Id)">
+                                <span class="entity-avatar @PlatformCss(agent.Platform)">@PlatformGlyph(agent.Platform)</span>
+                                <span class="entity-main"><strong>@agent.Label</strong><small>@agent.Platform · @agent.Surface</small></span>
+                                <span class="entity-state @(agent.Enabled ? "on" : "off")">@(agent.Enabled ? "Enabled" : "Disabled")</span>
+                                <span class="entity-chevron">›</span>
+                            </button>
+                        }
+                    }
+                    <div class="team-list-footnote">An AI system is an endpoint or product surface. Specific selectable models are configured separately under Models.</div>
+                </section>
+
+                <section class="team-editor-panel">
+                    @if (SelectedAgent is null)
+                    {
+                        <div class="team-editor-empty"><span>◉</span><h3>Select an AI system</h3><p>Choose an item from the list or add a new system to edit its settings.</p></div>
+                    }
+                    else
+                    {
+                        <div class="team-panel-heading editor-heading"><div><div class="eyebrow">AI SYSTEM PROFILE</div><h2>@SelectedAgent.Label</h2><p>Stable ID: <code>@SelectedAgent.Id</code></p></div><label class="switch-label"><input type="checkbox" @bind="SelectedAgent.Enabled" /><span></span> Enabled</label></div>
+                        <div class="team-form-grid">
+                            <div class="form-field"><label>Display name</label><input class="team-input" @bind="SelectedAgent.Label" /></div>
+                            <div class="form-field"><label>Stable ID</label><input class="team-input" value="@SelectedAgent.Id" readonly /><small>Stable IDs cannot be changed after creation. Add a new endpoint and transfer assignments instead.</small></div>
+                            <div class="form-field"><label>System / platform</label><select class="team-input" @bind="SelectedAgent.Platform"><option value="codex">Codex</option><option value="opencode">OpenCode</option><option value="claude">Claude</option><option value="chatgpt">ChatGPT</option><option value="antigravity">Google Antigravity</option><option value="custom">Custom</option></select></div>
+                            <div class="form-field"><label>Interface / surface</label><select class="team-input" @bind="SelectedAgent.Surface"><option value="desktop_or_cli">Desktop / CLI</option><option value="web">Web</option><option value="desktop">Desktop</option><option value="desktop_app">Desktop application</option><option value="custom">Custom</option></select></div>
+                            <div class="form-field"><label>Model family / provider</label><input class="team-input" @bind="SelectedAgent.ModelFamily" placeholder="e.g. OpenAI, Anthropic, Google" /></div>
+                            <div class="form-field"><label>Currently selected model profile</label><select class="team-input" @bind="SelectedAgent.ActiveModel"><option value="">No model selected</option>@foreach (var model in _configuration.ModelProfiles.Where(x => string.Equals(x.EndpointId, SelectedAgent.Id, StringComparison.OrdinalIgnoreCase)).OrderBy(x => x.DisplayName)){<option value="@model.Id">@model.DisplayName (@model.Id)</option>}@if (!string.IsNullOrWhiteSpace(SelectedAgent.ActiveModel) && !_configuration.ModelProfiles.Any(x => string.Equals(x.EndpointId, SelectedAgent.Id, StringComparison.OrdinalIgnoreCase) && string.Equals(x.Id, SelectedAgent.ActiveModel, StringComparison.OrdinalIgnoreCase))){<option value="@SelectedAgent.ActiveModel">Existing custom value: @SelectedAgent.ActiveModel</option>}</select><small>Model profile IDs are selected here. Add or edit profiles in the Models tab. Existing free-text values are preserved.</small></div>
+                            <div class="form-field"><label>Availability</label><select class="team-input" @bind="SelectedAgent.Availability"><option value="available">Available</option><option value="needs-user-confirmation">Needs confirmation</option><option value="quota-exhausted">Quota exhausted</option><option value="rate-limited">Rate limited</option><option value="unavailable">Unavailable</option></select></div>
+                            <div class="form-field"><label>Quota status</label><select class="team-input" @bind="SelectedAgent.QuotaStatus"><option value="unknown">Unknown</option><option value="available">Available</option><option value="low">Low</option><option value="exhausted">Exhausted</option><option value="paid">Paid / metered</option><option value="not-applicable">Not applicable</option></select></div>
+                            <div class="form-field form-field-wide"><label>Quota note / reset information</label><input class="team-input" @bind="SelectedAgent.QuotaNote" placeholder="Optional user-maintained note; no live quota checks" /></div>
+                            <div class="form-field"><label>Access mode</label><select class="team-input" @bind="SelectedAgent.AccessMode"><option value="local_repository">Local repository</option><option value="github">GitHub</option><option value="manual">Manual copy / paste</option><option value="mixed">Mixed</option><option value="unknown">Unknown</option></select></div>
+                            <div class="form-field"><label>Privacy status</label><select class="team-input" @bind="SelectedAgent.PrivacyStatus"><option value="needs-user-review">Needs review</option><option value="approved">Reviewed / approved</option><option value="no-sensitive-data">No sensitive data</option><option value="public-only">Public data only</option><option value="restricted">Restricted</option><option value="unknown">Unknown</option></select></div>
+                            <div class="form-field"><label>Privacy class / data boundary</label><input class="team-input" @bind="SelectedAgent.PrivacyClass" placeholder="e.g. public-only, internal, confidential" /></div>
+                            <div class="form-field"><label>Context capacity</label><input class="team-input" @bind="SelectedAgent.ContextCapacity" placeholder="Unknown or verified capacity" /></div>
+                            <div class="form-field"><label>Context fit assessment</label><select class="team-input" @bind="SelectedAgent.ContextFitScore"><option value="unknown">Unknown</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="verified">Verified by user</option></select></div>
+                            <div class="form-field"><label>Capability assessment confidence</label><select class="team-input" @bind="SelectedAgent.CapabilityScores"><option value="needs-assessment">Needs assessment</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="verified">Verified by user</option></select></div>
+                            <div class="form-field"><label>Last verified date</label><input class="team-input" @bind="SelectedAgent.LastVerifiedAt" placeholder="YYYY-MM-DD or source note" /></div>
+                            <div class="form-field form-field-wide"><label>Capabilities (comma-separated)</label><input class="team-input" @bind="AgentCapabilitiesText" placeholder="planning, backend-implementation, code-review, testing" /><small>User-maintained tags used later by the explainable assignment recommender.</small></div>
+                        </div>
+
+                        <div class="editor-section"><div class="editor-section-title"><h3>Access permissions</h3><p>Describe what this interface can actually access. Conditional values remain conditional; they are not treated as unrestricted access.</p></div>
+                            <div class="permission-grid">
+                                <div class="form-field"><label>Read project files</label><select class="team-input" @bind="SelectedAgent.CanReadProjectFiles">@if (!IsKnownAccess(SelectedAgent.CanReadProjectFiles)){<option value="@SelectedAgent.CanReadProjectFiles">Existing: @SelectedAgent.CanReadProjectFiles</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                                <div class="form-field"><label>Write project files</label><select class="team-input" @bind="SelectedAgent.CanWriteProjectFiles">@if (!IsKnownAccess(SelectedAgent.CanWriteProjectFiles)){<option value="@SelectedAgent.CanWriteProjectFiles">Existing: @SelectedAgent.CanWriteProjectFiles</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                                <div class="form-field"><label>Run terminal commands</label><select class="team-input" @bind="SelectedAgent.CanRunTerminal">@if (!IsKnownAccess(SelectedAgent.CanRunTerminal)){<option value="@SelectedAgent.CanRunTerminal">Existing: @SelectedAgent.CanRunTerminal</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                                <div class="form-field"><label>Commit Git</label><select class="team-input" @bind="SelectedAgent.CanCommitGit">@if (!IsKnownAccess(SelectedAgent.CanCommitGit)){<option value="@SelectedAgent.CanCommitGit">Existing: @SelectedAgent.CanCommitGit</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                                <div class="form-field"><label>Read GitHub</label><select class="team-input" @bind="SelectedAgent.CanReadGitHub">@if (!IsKnownAccess(SelectedAgent.CanReadGitHub)){<option value="@SelectedAgent.CanReadGitHub">Existing: @SelectedAgent.CanReadGitHub</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                                <div class="form-field"><label>Write GitHub</label><select class="team-input" @bind="SelectedAgent.CanWriteGitHub">@if (!IsKnownAccess(SelectedAgent.CanWriteGitHub)){<option value="@SelectedAgent.CanWriteGitHub">Existing: @SelectedAgent.CanWriteGitHub</option>}<option value="true">Allowed</option><option value="false">Not allowed</option><option value="conditional">Conditional</option><option value="unknown">Unknown</option></select></div>
+                            </div>
+                        </div>
+                        <div class="editor-section"><div class="editor-section-title"><h3>Instructions & notes</h3><p>Do not put API keys, passwords, OAuth tokens or other secrets here.</p></div>
+                            <div class="form-field"><label>Agent-specific instructions</label><textarea class="team-textarea" rows="3" @bind="SelectedAgent.Instructions"></textarea></div>
+                            <div class="form-field"><label>Notes</label><textarea class="team-textarea" rows="2" @bind="SelectedAgent.Notes"></textarea></div>
+                        </div>
+                        <div class="editor-footer"><span class="muted-note">Changes are written only when you press Save configuration.</span><button class="button button-danger-ghost" @onclick="RequestRemoveAgent">Remove system</button></div>
+                        @if (_agentDeleteError is not null)
+                        {
+                            <div class="alert alert-error"><div><strong>System cannot be removed yet</strong><p>@_agentDeleteError</p></div><button class="alert-close" @onclick="() => _agentDeleteError = null">×</button></div>
+                        }
+                        @if (_confirmRemoveAgent)
+                        {
+                            <div class="inline-confirm"><div><strong>Remove @SelectedAgent.Label?</strong><p>Removal is allowed only after its model profiles, role assignments and fallback-chain references are cleared. Disabling the endpoint is safer when it is still part of the team.</p></div><button class="button button-secondary button-small" @onclick="() => _confirmRemoveAgent = false">Cancel</button><button class="button button-danger button-small" @onclick="RemoveAgent">Confirm remove</button></div>
+                        }
+                    }
+                </section>
+            </div>
+        }
+        else if (_activeTab == "models")
+        {
+            <div class="team-workspace-grid model-workspace-grid">
+                <section class="team-list-panel">
+                    <div class="team-panel-heading"><div><h2>Model profiles</h2><p>Concrete models available through configured AI systems.</p></div><button class="button button-small button-primary" @onclick="AddModel" disabled="@(_configuration.Agents.Count == 0)">＋ Add model</button></div>
+                    @if (_configuration.ModelProfiles.Count == 0)
+                    {
+                        <div class="team-list-empty">No model profiles yet. Add a model and attach it to an AI system.</div>
+                    }
+                    else
+                    {
+                        @foreach (var model in _configuration.ModelProfiles.OrderBy(x => x.DisplayName))
+                        {
+                            <button class="team-entity-row @(_selectedModelId == model.Id ? "selected" : "")" @onclick="() => SelectModel(model.Id)">
+                                <span class="entity-avatar model-avatar">◇</span><span class="entity-main"><strong>@model.DisplayName</strong><small>@model.Provider · @EndpointLabel(model.EndpointId)</small></span><span class="entity-state @(model.Enabled ? "on" : "off")">@(model.Enabled ? "Enabled" : "Disabled")</span><span class="entity-chevron">›</span>
+                            </button>
+                        }
+                    }
+                    <div class="team-list-footnote">Model details, free-tier status, context capacity and privacy notes are maintained by you. The app does not query providers.</div>
+                </section>
+                <section class="team-editor-panel">
+                    @if (SelectedModel is null)
+                    {
+                        <div class="team-editor-empty"><span>◇</span><h3>Select a model profile</h3><p>Model profiles are kept separate from AI system endpoints so one system can expose multiple models.</p></div>
+                    }
+                    else
+                    {
+                        <div class="team-panel-heading editor-heading"><div><div class="eyebrow">MODEL PROFILE</div><h2>@SelectedModel.DisplayName</h2><p>Stable ID: <code>@SelectedModel.Id</code></p></div><label class="switch-label"><input type="checkbox" @bind="SelectedModel.Enabled" /><span></span> Enabled</label></div>
+                        <div class="team-form-grid">
+                            <div class="form-field"><label>Display name</label><input class="team-input" @bind="SelectedModel.DisplayName" /></div>
+                            <div class="form-field"><label>Stable ID</label><input class="team-input" value="@SelectedModel.Id" readonly /></div>
+                            <div class="form-field"><label>AI system endpoint</label><select class="team-input" @bind="SelectedModel.EndpointId">@foreach (var agent in _configuration.Agents){<option value="@agent.Id">@agent.Label (@agent.Id)</option>}</select></div>
+                            <div class="form-field"><label>Provider</label><input class="team-input" @bind="SelectedModel.Provider" placeholder="DeepSeek, Google, Kimi, OpenAI…" /></div>
+                            <div class="form-field"><label>Availability</label><select class="team-input" @bind="SelectedModel.Availability"><option value="available">Available</option><option value="needs-user-confirmation">Needs confirmation</option><option value="unavailable">Unavailable</option><option value="rate-limited">Rate limited</option></select></div>
+                            <div class="form-field"><label>Free tier</label><select class="team-input" @bind="SelectedModel.FreeTier"><option value="unknown">Unknown</option><option value="free">Free</option><option value="free-limited">Free with limits</option><option value="paid">Paid</option><option value="trial">Trial</option></select></div>
+                            <div class="form-field"><label>Quota status</label><select class="team-input" @bind="SelectedModel.QuotaStatus"><option value="unknown">Unknown</option><option value="available">Available</option><option value="low">Low</option><option value="exhausted">Exhausted</option><option value="not-applicable">Not applicable</option></select></div>
+                            <div class="form-field"><label>Context capacity</label><input class="team-input" @bind="SelectedModel.ContextCapacity" placeholder="Unknown or verified context limit" /></div>
+                            <div class="form-field"><label>Capability assessment</label><select class="team-input" @bind="SelectedModel.CapabilityScores"><option value="needs-assessment">Needs assessment</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="verified">Verified by user</option></select></div>
+                            <div class="form-field"><label>Reliability assessment</label><input class="team-input" @bind="SelectedModel.ReliabilityScore" placeholder="unknown / low / medium / high" /></div>
+                            <div class="form-field"><label>Privacy status</label><select class="team-input" @bind="SelectedModel.PrivacyStatus"><option value="needs-user-review">Needs review</option><option value="approved">Reviewed / approved</option><option value="public-only">Public data only</option><option value="restricted">Restricted</option><option value="unknown">Unknown</option></select></div>
+                            <div class="form-field form-field-wide"><label>Capabilities (comma-separated)</label><input class="team-input" @bind="ModelCapabilitiesText" placeholder="reasoning, coding, long-context, visual-analysis" /></div>
+                            <div class="form-field form-field-wide"><label>Notes</label><textarea class="team-textarea" rows="3" @bind="SelectedModel.Notes"></textarea></div>
+                        </div>
+                        <div class="editor-footer"><span class="muted-note">No provider API calls or quota checks are made.</span><button class="button button-danger-ghost" @onclick="RequestRemoveModel">Remove model</button></div>
+                        @if (_modelDeleteError is not null)
+                        {
+                            <div class="alert alert-error"><div><strong>Model removal blocked</strong><p>@_modelDeleteError</p></div><button class="alert-close" @onclick="() => _modelDeleteError = null">×</button></div>
+                        }
+                        @if (_confirmRemoveModel)
+                        {
+                            <div class="inline-confirm"><div><strong>Remove @SelectedModel.DisplayName?</strong><p>Task files are checked for references first. Agent active-model labels matching this profile ID will be cleared.</p></div><button class="button button-secondary button-small" @onclick="() => _confirmRemoveModel = false">Cancel</button><button class="button button-danger button-small" @onclick="RemoveModel">Confirm remove</button></div>
+                        }
+                    }
+                </section>
+            </div>
+        }
+        else if (_activeTab == "roles")
+        {
+            <div class="roles-layout">
+                <section class="team-list-panel roles-list-panel">
+                    <div class="team-panel-heading"><div><h2>Team roles</h2><p>Responsibilities are configurable, not permanently tied to one agent.</p></div><button class="button button-small button-primary" @onclick="AddRole">＋ Add role</button></div>
+                    @foreach (var role in _configuration.Roles.OrderBy(x => x.DisplayName))
+                    {
+                        <button class="team-entity-row role-row @(_selectedRoleId == role.Id ? "selected" : "")" @onclick="() => SelectRole(role.Id)">
+                            <span class="entity-avatar role-avatar">☷</span><span class="entity-main"><strong>@role.DisplayName</strong><small>@role.Id</small></span><span class="entity-state @(role.Enabled ? "on" : "off")">@(role.Enabled ? "Enabled" : "Disabled")</span>
+                        </button>
+                    }
+                </section>
+                <section class="team-editor-panel role-editor-panel">
+                    @if (SelectedRole is null)
+                    {
+                        <div class="team-editor-empty"><span>☷</span><h3>Select a role</h3><p>Choose a role to configure its responsibilities, eligible systems and fallback order.</p></div>
+                    }
+                    else
+                    {
+                        <div class="team-panel-heading editor-heading"><div><div class="eyebrow">ROLE POLICY</div><h2>@SelectedRole.DisplayName</h2><p>Stable ID: <code>@SelectedRole.Id</code></p></div><label class="switch-label"><input type="checkbox" @bind="SelectedRole.Enabled" /><span></span> Enabled</label></div>
+                        <div class="team-form-grid">
+                            <div class="form-field"><label>Display name</label><input class="team-input" @bind="SelectedRole.DisplayName" /></div>
+                            <div class="form-field"><label>Stable ID</label><input class="team-input" value="@SelectedRole.Id" readonly /></div>
+                            <div class="form-field form-field-wide"><label>Description / responsibility</label><textarea class="team-textarea" rows="2" @bind="SelectedRole.Description"></textarea></div>
+                            <div class="form-field form-field-wide"><label>Required capabilities (comma-separated)</label><input class="team-input" @bind="RoleCapabilitiesText" placeholder="architecture, planning, repository-analysis" /></div>
+                            <div class="form-field form-field-wide"><label>Allowed data sensitivity (comma-separated)</label><input class="team-input" @bind="RoleSensitivityText" placeholder="public, internal, confidential" /></div>
+                            <div class="form-field form-field-wide"><label>Disallowed agent IDs (comma-separated)</label><input class="team-input" @bind="RoleDisallowedAgentsText" placeholder="Optional agent IDs excluded from this role" /></div>
+                        </div>
+
+                        <div class="editor-section"><div class="editor-section-title"><h3>Eligible systems & preferred agents</h3><p>Choose which endpoints may perform this role. Preferred agents are suggestions, not forced assignments.</p></div>
+                            <div class="agent-check-grid">
+                                @foreach (var agent in _configuration.Agents.OrderBy(x => x.Label))
+                                {
+                                    <div class="agent-check-card"><label><input type="checkbox" checked="@SelectedRole.Candidates.Contains(agent.Id)" @onchange="e => ToggleCandidate(SelectedRole, agent.Id, e.Value is bool b && b)" /><span><strong>@agent.Label</strong><small>@agent.Id · @(agent.Enabled ? agent.Availability : "disabled")</small></span></label><label class="preferred-check"><input type="checkbox" checked="@SelectedRole.PreferredAgents.Contains(agent.Id)" disabled="@(!SelectedRole.Candidates.Contains(agent.Id))" @onchange="e => ToggleList(SelectedRole.PreferredAgents, agent.Id, e.Value is bool b && b)" /> Preferred</label></div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="editor-section"><div class="editor-section-title"><h3>Execution policy</h3><p>These are role boundaries used by future task planning and assignment recommendations.</p></div>
+                            <div class="role-policy-grid">
+                                <label class="policy-toggle"><input type="checkbox" @bind="SelectedRole.AllowFileChanges" /><span><strong>May modify project files</strong><small>Allow this role to be assigned implementation scope.</small></span></label>
+                                <label class="policy-toggle"><input type="checkbox" @bind="SelectedRole.CanExecuteCommands" /><span><strong>May execute commands</strong><small>Allow terminal/build/test command execution.</small></span></label>
+                                <label class="policy-toggle"><input type="checkbox" @bind="SelectedRole.RequireIndependentReview" /><span><strong>Require independent review</strong><small>Prefer a different agent for review of this role's output.</small></span></label>
+                                <label class="policy-toggle"><input type="checkbox" @bind="SelectedRole.RequireUserApproval" /><span><strong>Require user approval</strong><small>Do not start this role's work without user confirmation.</small></span></label>
+                            </div>
+                        </div>
+
+                        <div class="editor-section fallback-editor"><div class="editor-section-title"><h3>Ordered fallback chain</h3><p>When an agent is unavailable or its quota is exhausted, select the next eligible endpoint. This list is advisory; no automatic switch or agent invocation occurs.</p></div>
+                            @if (string.Equals(SelectedRole.Id, "orchestrator", StringComparison.OrdinalIgnoreCase) && _configuration.FallbackChains.ContainsKey("coordinator"))
+                            {
+                                <div class="configuration-note">This workspace uses the legacy <code>coordinator</code> chain key for the <code>orchestrator</code> role. AI Team Hub keeps that key intact for compatibility.</div>
+                            }
+                            @if (SelectedFallbackPolicyWarnings.Count > 0)
+                            {
+                                <div class="configuration-note configuration-warning"><strong>Review fallback eligibility</strong><br />@string.Join("; ", SelectedFallbackPolicyWarnings) These entries are retained, but the shared skill must skip an endpoint unless it is an eligible candidate for this role.</div>
+                            }
+                            <label class="policy-toggle fallback-master-toggle"><input type="checkbox" @bind="_configuration.FallbackEnabled" /><span><strong>Fallback policy enabled</strong><small>Keep this off to preserve chains without recommending a successor.</small></span></label>
+                            <div class="fallback-list">
+                                @if (SelectedFallbackChain.Count == 0)
+                                {
+                                    <div class="fallback-empty">No fallback agents configured for this role.</div>
+                                }
+                                @for (var i = 0; i < SelectedFallbackChain.Count; i++)
+                                {
+                                    var index = i;
+                                    var fallbackId = SelectedFallbackChain[index];
+                                    <div class="fallback-item"><span class="fallback-order">@(index + 1)</span><span class="fallback-agent"><strong>@EndpointLabel(fallbackId)</strong><small>@fallbackId</small></span><button class="icon-button" title="Move up" disabled="@(index == 0)" @onclick="() => MoveFallback(index, -1)">↑</button><button class="icon-button" title="Move down" disabled="@(index == SelectedFallbackChain.Count - 1)" @onclick="() => MoveFallback(index, 1)">↓</button><button class="icon-button danger-icon" title="Remove" @onclick="() => RemoveFallback(fallbackId)">×</button></div>
+                                }
+                            </div>
+                            <div class="add-fallback-row"><select class="team-input" @bind="_fallbackAgentToAdd"><option value="">Choose an agent to add…</option>@foreach (var agent in _configuration.Agents.Where(x => !SelectedFallbackChain.Contains(x.Id))){<option value="@agent.Id">@agent.Label</option>}</select><button class="button button-secondary button-small" @onclick="AddFallback" disabled="@string.IsNullOrWhiteSpace(_fallbackAgentToAdd)">Add to chain</button></div>
+                        </div>
+                        <div class="editor-footer"><span class="muted-note">Disable a role to keep its definition without offering it for new tasks.</span><button class="button button-danger-ghost" @onclick="RequestRemoveRole">Remove role</button></div>
+                        @if (_roleDeleteError is not null)
+                        {
+                            <div class="alert alert-error"><div><strong>Role removal blocked</strong><p>@_roleDeleteError</p></div><button class="alert-close" @onclick="() => _roleDeleteError = null">×</button></div>
+                        }
+                        @if (_confirmRemoveRole)
+                        {
+                            <div class="inline-confirm"><div><strong>Remove @SelectedRole.DisplayName?</strong><p>Its role definition and fallback chain will be removed from the unsaved configuration. AI Team Hub checks existing task files first and blocks deletion while a task still names this role.</p></div><button class="button button-secondary button-small" @onclick="() => _confirmRemoveRole = false">Cancel</button><button class="button button-danger button-small" @onclick="RemoveRole">Confirm remove</button></div>
+                        }
+                    }
+                </section>
+            </div>
+        }
+
+        <div class="team-config-footer"><div><strong>Configuration file</strong><code>.ai-team/CONFIG.yaml</code><small>Local file only. No Git staging, commit, push, pull or AI-provider calls.</small></div><button class="button button-primary" @onclick="SaveAsync" disabled="@(!_isDirty || _isSaving)">@(_isSaving ? "Saving…" : "Save configuration")</button></div>
+    </div>
+}
+
+@code {
+    private TeamConfiguration? _configuration;
+    private string _activeTab = "agents";
+    private string? _selectedAgentId;
+    private string? _selectedModelId;
+    private string? _selectedRoleId;
+    private string _fallbackAgentToAdd = string.Empty;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private bool _skillConfigurationReferenceReady;
+    private bool _saveSucceeded;
+    private string? _saveMessage;
+    private string? _loadError;
+    private List<ConfigurationValidationIssue> _validationIssues = [];
+    private string? _initialSnapshot;
+    private bool _confirmRemoveAgent;
+    private bool _confirmRemoveModel;
+    private bool _confirmRemoveRole;
+    private bool _confirmReload;
+    private string? _agentDeleteError;
+    private string? _modelDeleteError;
+    private string? _roleDeleteError;
+
+    private AgentSystemProfile? SelectedAgent => _configuration?.Agents.FirstOrDefault(x => string.Equals(x.Id, _selectedAgentId, StringComparison.OrdinalIgnoreCase));
+    private ModelProfile? SelectedModel => _configuration?.ModelProfiles.FirstOrDefault(x => string.Equals(x.Id, _selectedModelId, StringComparison.OrdinalIgnoreCase));
+    private RoleDefinition? SelectedRole => _configuration?.Roles.FirstOrDefault(x => string.Equals(x.Id, _selectedRoleId, StringComparison.OrdinalIgnoreCase));
+    private List<string> SelectedFallbackChain
+    {
+        get
+        {
+            if (SelectedRole is null || _configuration is null) return [];
+            if (_configuration.FallbackChains.TryGetValue(SelectedRole.Id, out var roleChain) && roleChain.Count > 0)
+                return roleChain;
+            if (string.Equals(SelectedRole.Id, "orchestrator", StringComparison.OrdinalIgnoreCase) &&
+                _configuration.FallbackChains.TryGetValue("coordinator", out var legacyCoordinatorChain))
+                return legacyCoordinatorChain;
+            return roleChain ?? [];
+        }
+    }
+    private bool _isDirty => _configuration is not null && !string.Equals(_initialSnapshot, Snapshot(_configuration), StringComparison.Ordinal);
+    private IReadOnlyList<string> SelectedFallbackPolicyWarnings => SelectedRole is null
+        ? []
+        : SelectedFallbackChain
+            .Where(id => !SelectedRole.Candidates.Contains(id, StringComparer.OrdinalIgnoreCase) ||
+                         SelectedRole.DisallowedAgents.Contains(id, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(id => $"'{id}' is not eligible under the current role candidate/exclusion settings.")
+            .ToArray();
+
+    private string AgentCapabilitiesText { get => SelectedAgent is null ? string.Empty : string.Join(", ", SelectedAgent.Capabilities); set { if (SelectedAgent is not null) SelectedAgent.Capabilities = ParseTags(value); } }
+    private string ModelCapabilitiesText { get => SelectedModel is null ? string.Empty : string.Join(", ", SelectedModel.Capabilities); set { if (SelectedModel is not null) SelectedModel.Capabilities = ParseTags(value); } }
+    private string RoleCapabilitiesText { get => SelectedRole is null ? string.Empty : string.Join(", ", SelectedRole.RequiredCapabilities); set { if (SelectedRole is not null) SelectedRole.RequiredCapabilities = ParseTags(value); } }
+    private string RoleSensitivityText { get => SelectedRole is null ? string.Empty : string.Join(", ", SelectedRole.AllowedDataSensitivity); set { if (SelectedRole is not null) SelectedRole.AllowedDataSensitivity = ParseTags(value); } }
+    private string RoleDisallowedAgentsText { get => SelectedRole is null ? string.Empty : string.Join(", ", SelectedRole.DisallowedAgents); set { if (SelectedRole is not null) SelectedRole.DisallowedAgents = ParseTags(value); } }
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _isLoading = true;
+        _loadError = null;
+        _saveMessage = null;
+        _confirmReload = false;
+        _validationIssues.Clear();
+        try
+        {
+            var project = WorkspaceSession.SelectedProject ?? throw new InvalidOperationException("No project is selected.");
+            _configuration = await ConfigurationService.LoadAsync(project.ProjectPath);
+            _skillConfigurationReferenceReady = await IsSharedSkillConfigurationAwareAsync(project.ProjectPath);
+            _selectedAgentId = _configuration.Agents.FirstOrDefault()?.Id;
+            _selectedModelId = _configuration.ModelProfiles.FirstOrDefault()?.Id;
+            _selectedRoleId = _configuration.Roles.FirstOrDefault()?.Id;
+            _fallbackAgentToAdd = string.Empty;
+            _initialSnapshot = Snapshot(_configuration);
+        }
+        catch (Exception ex)
+        {
+            _configuration = null;
+            _loadError = ex.Message;
+        }
+        finally { _isLoading = false; }
+    }
+
+    private static async Task<bool> IsSharedSkillConfigurationAwareAsync(string projectPath)
+    {
+        var skillDirectory = Path.Combine(projectPath, ".agents", "skills", "ai-team-collaboration");
+        var skillPath = Path.Combine(skillDirectory, "SKILL.md");
+        var referencePath = Path.Combine(skillDirectory, "references", "team-configuration.md");
+        if (!File.Exists(skillPath) || !File.Exists(referencePath)) return false;
+
+        try
+        {
+            var skillText = await File.ReadAllTextAsync(skillPath);
+            return skillText.Contains("team-configuration.md", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private async Task RequestReloadAsync()
+    {
+        if (_isDirty)
+        {
+            _confirmReload = true;
+            return;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task ConfirmInternalNavigationAsync(LocationChangingContext context)
+    {
+        if (!_isDirty) return;
+
+        var discard = await JS.InvokeAsync<bool>(
+            "confirm",
+            "You have unsaved AI Team configuration changes. Leave this page and discard them?");
+        if (!discard) context.PreventNavigation();
+    }
+
+    private async Task ConfirmReloadAsync()
+    {
+        _confirmReload = false;
+        await LoadAsync();
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_configuration is null || WorkspaceSession.SelectedProject is null || _isSaving) return;
+        _isSaving = true;
+        _saveMessage = null;
+        _validationIssues = ConfigurationService.Validate(_configuration).ToList();
+        if (_validationIssues.Count > 0)
+        {
+            _saveSucceeded = false;
+            _saveMessage = "Validation failed. No file was changed.";
+            _isSaving = false;
+            return;
+        }
+        try
+        {
+            var result = await ConfigurationService.SaveAsync(WorkspaceSession.SelectedProject.ProjectPath, _configuration);
+            _validationIssues = result.Issues.ToList();
+            _saveSucceeded = result.Succeeded;
+            if (result.Succeeded)
+            {
+                _initialSnapshot = Snapshot(_configuration);
+                _saveMessage = $"Saved .ai-team/CONFIG.yaml. A backup was created at {PathForDisplay(result.BackupPath)}. Changes are local and have not been committed to Git.";
+            }
+            else
+            {
+                _saveMessage = result.Issues.FirstOrDefault()?.Message ?? "Save failed.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _saveSucceeded = false;
+            _saveMessage = ex.Message;
+        }
+        finally { _isSaving = false; }
+    }
+
+    private void AddAgent()
+    {
+        if (_configuration is null) return;
+        var id = NextId("custom-agent", _configuration.Agents.Select(x => x.Id));
+        var item = new AgentSystemProfile { Id = id, Label = "New AI system", Platform = "custom", Surface = "custom", Enabled = true, Availability = "needs-user-confirmation", QuotaStatus = "unknown", PrivacyStatus = "needs-user-review", PrivacyClass = "unknown" };
+        _configuration.Agents.Add(item);
+        _selectedAgentId = id;
+        _confirmRemoveAgent = false;
+    }
+
+    private void SelectAgent(string id) { _selectedAgentId = id; _confirmRemoveAgent = false; _agentDeleteError = null; }
+
+    private void RequestRemoveAgent()
+    {
+        _agentDeleteError = null;
+        _confirmRemoveAgent = true;
+    }
+
+    private async Task RemoveAgent()
+    {
+        if (_configuration is null || SelectedAgent is null) return;
+
+        var selectedAgent = SelectedAgent;
+        var id = selectedAgent.Id;
+        var scan = await TaskReferenceScanner.FindReferencesAsync(
+            WorkspaceSession.SelectedProject!.ProjectPath,
+            ["owner endpoint id", "owner endpoint label", "reviewer", "reviewer endpoint id", "assignee", "assigned agent"],
+            [selectedAgent.Id, selectedAgent.Label]);
+        if (!scan.Succeeded)
+        {
+            _confirmRemoveAgent = false;
+            _agentDeleteError = "Task references could not be checked safely, so deletion was blocked. " + scan.Error;
+            return;
+        }
+
+        var usages = GetAgentUsages(id);
+        usages.AddRange(scan.ReferencingFiles.Select(path => $"task '{path}'"));
+        if (usages.Count > 0)
+        {
+            _confirmRemoveAgent = false;
+            _agentDeleteError = "This endpoint is still referenced by: " + string.Join("; ", usages.Take(8)) +
+                                (usages.Count > 8 ? $"; and {usages.Count - 8} more reference(s)" : ".") +
+                                " Remove those references first, or disable the endpoint instead.";
+            return;
+        }
+
+        _configuration.Agents.Remove(SelectedAgent);
+        _selectedAgentId = _configuration.Agents.FirstOrDefault()?.Id;
+        _confirmRemoveAgent = false;
+        _agentDeleteError = null;
+    }
+
+    private List<string> GetAgentUsages(string agentId)
+    {
+        if (_configuration is null) return [];
+        var usages = new List<string>();
+        foreach (var model in _configuration.ModelProfiles.Where(x => string.Equals(x.EndpointId, agentId, StringComparison.OrdinalIgnoreCase)))
+            usages.Add($"model profile '{model.Id}'");
+        foreach (var role in _configuration.Roles)
+        {
+            if (role.Candidates.Contains(agentId, StringComparer.OrdinalIgnoreCase)) usages.Add($"role '{role.Id}' candidates");
+            if (role.PreferredAgents.Contains(agentId, StringComparer.OrdinalIgnoreCase)) usages.Add($"role '{role.Id}' preferred agents");
+            if (role.DisallowedAgents.Contains(agentId, StringComparer.OrdinalIgnoreCase)) usages.Add($"role '{role.Id}' disallowed agents");
+        }
+        foreach (var chain in _configuration.FallbackChains.Where(x => x.Value.Contains(agentId, StringComparer.OrdinalIgnoreCase)))
+            usages.Add($"role '{chain.Key}' fallback chain");
+        return usages;
+    }
+
+    private void AddModel()
+    {
+        if (_configuration is null || _configuration.Agents.Count == 0) return;
+        var id = NextId("custom-model", _configuration.ModelProfiles.Select(x => x.Id));
+        var item = new ModelProfile { Id = id, EndpointId = _selectedAgentId is not null && _configuration.Agents.Any(x => x.Id == _selectedAgentId) ? _selectedAgentId : _configuration.Agents[0].Id, DisplayName = "New model profile", Provider = "Custom", Enabled = true };
+        _configuration.ModelProfiles.Add(item);
+        _selectedModelId = id;
+    }
+
+    private void SelectModel(string id) { _selectedModelId = id; _confirmRemoveModel = false; _modelDeleteError = null; }
+    private void RequestRemoveModel()
+    {
+        _modelDeleteError = null;
+        _confirmRemoveModel = true;
+    }
+
+    private async Task RemoveModel()
+    {
+        if (_configuration is null || SelectedModel is null) return;
+
+        var model = SelectedModel;
+        var scan = await TaskReferenceScanner.FindReferencesAsync(
+            WorkspaceSession.SelectedProject!.ProjectPath,
+            ["model profile id / active model", "model profile id", "active model"],
+            [model.Id, model.DisplayName]);
+        if (!scan.Succeeded)
+        {
+            _confirmRemoveModel = false;
+            _modelDeleteError = "Task references could not be checked safely, so deletion was blocked. " + scan.Error;
+            return;
+        }
+        if (scan.ReferencingFiles.Count > 0)
+        {
+            _confirmRemoveModel = false;
+            _modelDeleteError = "Update or remove the model reference in these task file(s) before deleting this profile: " +
+                                string.Join(", ", scan.ReferencingFiles.Take(8)) +
+                                (scan.ReferencingFiles.Count > 8 ? $", and {scan.ReferencingFiles.Count - 8} more." : ".");
+            return;
+        }
+
+        var id = model.Id;
+        _configuration.ModelProfiles.Remove(model);
+        foreach (var agent in _configuration.Agents)
+            if (string.Equals(agent.ActiveModel, id, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(agent.ActiveModel, model.DisplayName, StringComparison.OrdinalIgnoreCase))
+                agent.ActiveModel = string.Empty;
+        _selectedModelId = _configuration.ModelProfiles.FirstOrDefault()?.Id;
+        _confirmRemoveModel = false;
+        _modelDeleteError = null;
+    }
+
+    private void AddRole()
+    {
+        if (_configuration is null) return;
+        var id = NextId("custom-role", _configuration.Roles.Select(x => x.Id));
+        var role = new RoleDefinition { Id = id, DisplayName = "New role", Description = "Describe this role's responsibilities.", Enabled = true, RequireUserApproval = true };
+        _configuration.Roles.Add(role);
+        _configuration.FallbackChains[id] = [];
+        _selectedRoleId = id;
+    }
+
+    private void SelectRole(string id) { _selectedRoleId = id; _fallbackAgentToAdd = string.Empty; _confirmRemoveRole = false; _roleDeleteError = null; }
+    private void RequestRemoveRole()
+    {
+        _roleDeleteError = null;
+        _confirmRemoveRole = true;
+    }
+
+    private async Task RemoveRole()
+    {
+        if (_configuration is null || SelectedRole is null) return;
+
+        var role = SelectedRole;
+        var scan = await TaskReferenceScanner.FindReferencesAsync(
+            WorkspaceSession.SelectedProject!.ProjectPath,
+            ["role", "role id", "role_id"],
+            [role.Id, role.DisplayName]);
+        if (!scan.Succeeded)
+        {
+            _confirmRemoveRole = false;
+            _roleDeleteError = "Task references could not be checked safely, so deletion was blocked. " + scan.Error;
+            return;
+        }
+        if (scan.ReferencingFiles.Count > 0)
+        {
+            _confirmRemoveRole = false;
+            _roleDeleteError = "Update or remove the role reference in these task file(s) before deleting this role: " +
+                               string.Join(", ", scan.ReferencingFiles.Take(8)) +
+                               (scan.ReferencingFiles.Count > 8 ? $", and {scan.ReferencingFiles.Count - 8} more." : ".");
+            return;
+        }
+
+        var id = SelectedRole.Id;
+        _configuration.Roles.Remove(SelectedRole);
+        _configuration.FallbackChains.Remove(id);
+        if (string.Equals(id, "orchestrator", StringComparison.OrdinalIgnoreCase))
+            _configuration.FallbackChains.Remove("coordinator");
+        _selectedRoleId = _configuration.Roles.FirstOrDefault()?.Id;
+        _confirmRemoveRole = false;
+        _roleDeleteError = null;
+    }
+
+
+    private void ToggleCandidate(RoleDefinition role, string agentId, bool enabled)
+    {
+        ToggleList(role.Candidates, agentId, enabled);
+        if (!enabled)
+            ToggleList(role.PreferredAgents, agentId, false);
+    }
+
+    private void ToggleList(List<string> values, string id, bool enabled)
+    {
+        var existing = values.FindIndex(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+        if (enabled && existing < 0) values.Add(id);
+        else if (!enabled && existing >= 0) values.RemoveAt(existing);
+    }
+
+    private void AddFallback()
+    {
+        if (SelectedRole is null || string.IsNullOrWhiteSpace(_fallbackAgentToAdd)) return;
+        var chain = SelectedFallbackChain;
+        if (!chain.Contains(_fallbackAgentToAdd, StringComparer.OrdinalIgnoreCase)) chain.Add(_fallbackAgentToAdd);
+        _fallbackAgentToAdd = string.Empty;
+    }
+
+    private void RemoveFallback(string id) => SelectedFallbackChain.RemoveAll(x => string.Equals(x, id, StringComparison.OrdinalIgnoreCase));
+
+    private void MoveFallback(int index, int direction)
+    {
+        var chain = SelectedFallbackChain;
+        var next = index + direction;
+        if (index < 0 || next < 0 || next >= chain.Count) return;
+        (chain[index], chain[next]) = (chain[next], chain[index]);
+    }
+
+    private static bool IsKnownAccess(string value) => value is "true" or "false" or "conditional" or "unknown";
+    private string EndpointLabel(string id) => _configuration?.Agents.FirstOrDefault(x => string.Equals(x.Id, id, StringComparison.OrdinalIgnoreCase))?.Label ?? id;
+    private string TabClassAgents => _activeTab == "agents" ? "active" : string.Empty;
+    private string TabClassModels => _activeTab == "models" ? "active" : string.Empty;
+    private string TabClassRoles => _activeTab == "roles" ? "active" : string.Empty;
+    private void SelectAgentsTab() => _activeTab = "agents";
+    private void SelectModelsTab() => _activeTab = "models";
+    private void SelectRolesTab() => _activeTab = "roles";
+    private static string PlatformCss(string platform) => platform.ToLowerInvariant() switch { "codex" or "chatgpt" => "platform-openai", "opencode" => "platform-opencode", "claude" => "platform-claude", "antigravity" => "platform-google", _ => "platform-custom" };
+    private static string PlatformGlyph(string platform) => platform.ToLowerInvariant() switch { "codex" => "C", "opencode" => "O", "claude" => "A", "chatgpt" => "G", "antigravity" => "✦", _ => "＋" };
+    private static List<string> ParseTags(string? text) => (text ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+    private static string NextId(string prefix, IEnumerable<string> existing)
+    {
+        var set = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (var i = 1; ; i++) { var candidate = $"{prefix}-{i}"; if (!set.Contains(candidate)) return candidate; }
+    }
+    private static string Snapshot(TeamConfiguration configuration) => JsonSerializer.Serialize(configuration);
+    private string PathForDisplay(string? path) => string.IsNullOrWhiteSpace(path) || WorkspaceSession.SelectedProject is null ? ".ai-team/backups/" : Path.GetRelativePath(WorkspaceSession.SelectedProject.ProjectPath, path);
+
+}

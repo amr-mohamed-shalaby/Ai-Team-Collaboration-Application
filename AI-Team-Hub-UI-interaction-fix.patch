@@ -1,0 +1,47 @@
+--- a/src/AI.TeamHub.App/Components/Pages/Home.razor
++++ b/src/AI.TeamHub.App/Components/Pages/Home.razor
+@@ -13,7 +13,7 @@
+         <h1>Good to see you.</h1>
+         <p class="page-subtitle">Open a project to discover its AI collaboration workspace, or create a new team.</p>
+     </div>
+-    <button class="button button-primary" @onclick="SelectProjectAsync" disabled="_isBusy">
++    <button class="button button-primary" @onclick="SelectProjectAsync" disabled="@_isBusy">
+         <span class="button-icon">＋</span> Open project folder
+     </button>
+ </div>
+@@ -35,7 +35,7 @@
+             <div class="welcome-badge"><span class="welcome-badge-dot"></span> YOUR LOCAL AI WORKSPACE</div>
+             <h2>One place for your<br /><span>AI development team.</span></h2>
+             <p>AI Team Hub reads the collaboration files already in your repository. It does not connect to model APIs or launch agents.</p>
+-            <button class="button button-light" @onclick="SelectProjectAsync" disabled="_isBusy">Choose a project <span>→</span></button>
++            <button class="button button-light" @onclick="SelectProjectAsync" disabled="@_isBusy">Choose a project <span>→</span></button>
+         </div>
+         <div class="welcome-art" aria-hidden="true">
+             <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
+@@ -50,7 +50,7 @@
+         <div class="project-heading-row">
+             <div class="project-folder-icon">▰</div>
+             <div class="project-title-block"><div class="eyebrow">SELECTED PROJECT</div><h2>@_selectedProject.DisplayName</h2><div class="project-path">@_selectedProject.ProjectPath</div></div>
+-            <button class="button button-secondary" @onclick="SelectProjectAsync" disabled="_isBusy">Change folder</button>
++            <button class="button button-secondary" @onclick="SelectProjectAsync" disabled="@_isBusy">Change folder</button>
+         </div>
+         @if (_detection is not null)
+         {
+@@ -80,7 +80,7 @@
+                 <div class="next-step-card">
+                     <div class="next-step-icon">✦</div>
+                     <div class="next-step-copy"><strong>No team communication exists yet.</strong><p>Create a new AI Team workspace. Existing project files will not be overwritten.</p></div>
+-                    <button class="button button-primary" @onclick="OpenInitializationPreviewAsync" disabled="_isBusy">Start new team <span>→</span></button>
++                    <button class="button button-primary" @onclick="OpenInitializationPreviewAsync" disabled="@_isBusy">Start new team <span>→</span></button>
+                 </div>
+             }
+             else if (_detection.Status == WorkspaceDetectionStatus.Ready)
+@@ -143,7 +143,7 @@
+                 </div>
+             }
+             @if (!string.IsNullOrWhiteSpace(_initializationError)){<div class="inline-error">@_initializationError</div>}
+-            <div class="modal-actions"><button class="button button-secondary" @onclick="CloseInitializeDialog" disabled="_isInitializing">Cancel</button><button class="button button-primary" @onclick="InitializeWorkspaceAsync" disabled="_isInitializing || _initializationPreview?.CanInitialize != true || string.IsNullOrWhiteSpace(_teamName)">@(_isInitializing ? "Creating…" : "Create workspace")</button></div>
++            <div class="modal-actions"><button class="button button-secondary" @onclick="CloseInitializeDialog" disabled="@_isInitializing">Cancel</button><button class="button button-primary" @onclick="InitializeWorkspaceAsync" disabled="@(_isInitializing || _initializationPreview?.CanInitialize != true || string.IsNullOrWhiteSpace(_teamName))">@(_isInitializing ? "Creating…" : "Create workspace")</button></div>
+             <div class="modal-footnote"><span>⌑</span> Local files only. No Git commit, push, pull or AI-agent invocation will occur.</div>
+         </section>
+     </div>

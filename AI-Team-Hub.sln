@@ -1,0 +1,42 @@
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AI.TeamHub.Domain", "src\AI.TeamHub.Domain\AI.TeamHub.Domain.csproj", "{A6B6B2F1-8AC8-4A76-9A5D-018991D0E001}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AI.TeamHub.Application", "src\AI.TeamHub.Application\AI.TeamHub.Application.csproj", "{A6B6B2F1-8AC8-4A76-9A5D-018991D0E002}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AI.TeamHub.Infrastructure", "src\AI.TeamHub.Infrastructure\AI.TeamHub.Infrastructure.csproj", "{A6B6B2F1-8AC8-4A76-9A5D-018991D0E003}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AI.TeamHub.App", "src\AI.TeamHub.App\AI.TeamHub.App.csproj", "{A6B6B2F1-8AC8-4A76-9A5D-018991D0E004}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AI.TeamHub.Infrastructure.Tests", "tests\AI.TeamHub.Infrastructure.Tests\AI.TeamHub.Infrastructure.Tests.csproj", "{A6B6B2F1-8AC8-4A76-9A5D-018991D0E005}"
+EndProject
+Global
+  GlobalSection(SolutionConfigurationPlatforms) = preSolution
+    Debug|Any CPU = Debug|Any CPU
+    Release|Any CPU = Release|Any CPU
+  EndGlobalSection
+  GlobalSection(ProjectConfigurationPlatforms) = postSolution
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E001}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E001}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E001}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E001}.Release|Any CPU.Build.0 = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E002}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E002}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E002}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E002}.Release|Any CPU.Build.0 = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E003}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E003}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E003}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E003}.Release|Any CPU.Build.0 = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E004}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E004}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E004}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E004}.Release|Any CPU.Build.0 = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E005}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E005}.Debug|Any CPU.Build.0 = Debug|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E005}.Release|Any CPU.ActiveCfg = Release|Any CPU
+    {A6B6B2F1-8AC8-4A76-9A5D-018991D0E005}.Release|Any CPU.Build.0 = Release|Any CPU
+  EndGlobalSection
+EndGlobal

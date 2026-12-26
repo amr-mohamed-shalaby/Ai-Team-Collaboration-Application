@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AI.TeamHub.Domain\AI.TeamHub.Domain.csproj" />
+    <ProjectReference Include="..\AI.TeamHub.Application\AI.TeamHub.Application.csproj" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <EmbeddedResource Include="Templates\ai-team-collaboration-kit-template.zip"
+                      LogicalName="AI.TeamHub.Infrastructure.Templates.ai-team-collaboration-kit-template.zip" />
+  </ItemGroup>
+</Project>
