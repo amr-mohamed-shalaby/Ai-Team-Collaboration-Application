@@ -1,0 +1,42 @@
+/* Theme tokens, shared fixes and right-to-left support. Loaded after app.css. */
+:root { --muted: #56627a; --page: #f4f6f8; --surface: #ffffff; --ink: #17202e; }
+html[data-theme="dark"] { color-scheme: dark; --ink: #e8ecf2; --muted: #a3aec0; --line: #303b51; --surface: #1b2639; --page: #111a2a; }
+
+/* Readable type on the shell and the redesigned pages */
+.nav-link { font-size: 14px; }
+.topbar strong { font-size: 14px; }
+.page-subtitle, .project-path, .project-action p, .panel-card p, details summary { font-size: 13px; color: var(--muted); }
+.button, .field-label, .text-field, .modal-description, .conflict-message, .inline-error, .alert p, .alert strong,
+.diagnostic-content strong, .diagnostic-content p, .recent-details strong, .loading-card strong { font-size: 13px; }
+.status-pill, .recent-status, .recent-details small, .diagnostic-content code, .preview-paths code { font-size: 12px; }
+.brand { padding-bottom: 24px; }
+
+.top-button { min-width: 32px; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); }
+.project-action { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.project-action p { margin: 14px 0; }
+details summary { cursor: pointer; padding: 8px 0; }
+.recent-card { margin-top: 18px; }
+.settings-card { max-width: 640px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.setting-row:last-child { border-bottom: 0; }
+.segmented { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.segmented button { border: 0; border-radius: 7px; padding: 7px 14px; background: transparent; color: var(--ink); }
+.segmented button.active { background: #3f51d9; color: #fff; }
+:focus-visible { outline: 2px solid #6d7dfc; outline-offset: 2px; }
+
+/* Surfaces that stayed light in dark mode */
+.loading-card { background: var(--surface); }
+html[data-theme="dark"] .alert-error { background: #38282f; border-color: #68414a; color: #f08b95; }
+html[data-theme="dark"] .alert-error p { color: #e3b9be; }
+html[data-theme="dark"] .alert-success { background: #183a34; border-color: #2d5c50; color: #4cc79a; }
+html[data-theme="dark"] .alert-success p { color: #a9d8c8; }
+html[data-theme="dark"] .button-danger-ghost { background: transparent; border-color: #68414a; }
+html[data-theme="dark"] .conflict-message { background: #38282f; color: #f08b95; }
+html[data-theme="dark"] .recent-item strong { color: var(--ink); }
+
+/* Right to left: override the physical properties used in app.css */
+.recent-item { text-align: start; }
+.alert-close { margin-left: 0; margin-inline-start: auto; }
+[dir="rtl"] body, [dir="rtl"] * { letter-spacing: 0 !important; }
+[dir="ltr"] .diagnostic-row, .diagnostic-row[dir="ltr"], .preview-paths { text-align: left; }
+html[data-theme="dark"] :is(.status-pill, .recent-status).neutral { background: #2a364b; color: #b3bfd1; }
