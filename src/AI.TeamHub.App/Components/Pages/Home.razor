@@ -1,175 +1,139 @@
 @page "/"
 @implements IDisposable
+@using AI.TeamHub.App.Services
 @inject IProjectFolderPicker FolderPicker
 @inject ProjectWorkspaceService WorkspaceService
 @inject IRecentProjectStore RecentProjectStore
 @inject IWorkspaceInitializer WorkspaceInitializer
-@inject WorkspaceSession WorkspaceSession
+@inject WorkspaceSession Session
+@inject UiPreferences Ui
 
-<PageTitle>AI Team Hub — Overview</PageTitle>
+<PageTitle>AI Team Hub — @Ui.T("nav.projects")</PageTitle>
 
 <div class="page-heading">
     <div>
-        <div class="eyebrow">PROJECT CONTROL CENTER</div>
-        <h1>Good to see you.</h1>
-        <p class="page-subtitle">Open a project to discover its AI collaboration workspace, or create a new team.</p>
+        <h1>@Ui.T("home.title")</h1>
+        <p class="page-subtitle">@Ui.T("home.subtitle")</p>
     </div>
-    <button class="button button-primary" @onclick="SelectProjectAsync" disabled="@_isBusy">
-        <span class="button-icon">＋</span> Open project folder
-    </button>
+    <button class="button button-primary" @onclick="SelectProjectAsync" disabled="@_isBusy">@Ui.T(Session.SelectedProject is null ? "home.open" : "home.change")</button>
 </div>
 
-@if (!string.IsNullOrWhiteSpace(_globalError))
+@if (_error is not null)
 {
-    <div class="alert alert-error"><span class="alert-icon">!</span><div><strong>Something went wrong</strong><p>@_globalError</p></div><button class="alert-close" @onclick="() => _globalError = null">×</button></div>
+    <div class="alert alert-error" role="alert"><div><strong>@Ui.T("home.error")</strong><p dir="auto">@_error</p></div><button class="alert-close" @onclick="() => _error = null">×</button></div>
 }
 
 @if (_isBusy)
 {
-    <div class="loading-card"><div class="spinner"></div><div><strong>@_busyMessage</strong><p>Checking only known AI Team marker paths. The rest of your project is not recursively scanned.</p></div></div>
+    <div class="loading-card" role="status"><div class="spinner"></div><strong>@Ui.T("home.checking")</strong></div>
 }
 
-@if (_selectedProject is null)
-{
-    <section class="welcome-card">
-        <div class="welcome-copy">
-            <div class="welcome-badge"><span class="welcome-badge-dot"></span> YOUR LOCAL AI WORKSPACE</div>
-            <h2>One place for your<br /><span>AI development team.</span></h2>
-            <p>AI Team Hub reads the collaboration files already in your repository. It does not connect to model APIs or launch agents.</p>
-            <button class="button button-light" @onclick="SelectProjectAsync" disabled="@_isBusy">Choose a project <span>→</span></button>
-        </div>
-        <div class="welcome-art" aria-hidden="true">
-            <div class="orbit orbit-one"></div><div class="orbit orbit-two"></div>
-            <div class="hub-core"><span>AI</span><small>TEAM</small></div>
-            <div class="orbit-node node-one">C</div><div class="orbit-node node-two">O</div><div class="orbit-node node-three">G</div><div class="orbit-node node-four">+</div>
-        </div>
-    </section>
-}
-else
+@if (Session.SelectedProject is { } project && Session.Detection is { } detection)
 {
     <section class="selected-project-card">
         <div class="project-heading-row">
-            <div class="project-folder-icon">▰</div>
-            <div class="project-title-block"><div class="eyebrow">SELECTED PROJECT</div><h2>@_selectedProject.DisplayName</h2><div class="project-path">@_selectedProject.ProjectPath</div></div>
-            <button class="button button-secondary" @onclick="SelectProjectAsync" disabled="@_isBusy">Change folder</button>
+            <div class="project-title-block"><h2><bdi>@project.DisplayName</bdi></h2><div class="project-path"><bdi dir="ltr">@project.ProjectPath</bdi></div></div>
+            <span class="status-pill @StatusCss(detection.Status)">@Ui.T($"status.{detection.Status}")</span>
         </div>
-        @if (_detection is not null)
+        <div class="project-action">
+            <p>@Ui.T($"help.{detection.Status}")</p>
+            @if (detection.Status == WorkspaceDetectionStatus.Ready)
+            {
+                <a class="button button-primary" href="/team">@Ui.T("home.manage")</a>
+            }
+            else if (detection.Status == WorkspaceDetectionStatus.NotFound)
+            {
+                <button class="button button-primary" @onclick="OpenDialogAsync" disabled="@_isBusy">@Ui.T("home.start")</button>
+            }
+        </div>
+        @if (detection.Diagnostics.Count > 0)
         {
-            <div class="detection-result @StatusCss(_detection.Status)">
-                <div class="detection-icon">@StatusIcon(_detection.Status)</div>
-                <div class="detection-copy">
-                    <div class="detection-title">@StatusTitle(_detection.Status)</div>
-                    <div class="detection-description">@StatusDescription(_detection.Status)</div>
-                </div>
-                <span class="status-pill @StatusCss(_detection.Status)">@_detection.Status</span>
-            </div>
-            @if (_detection.Diagnostics.Count > 0)
-            {
-                <div class="diagnostics-block">
-                    <div class="section-title-row"><div><h3>Detection details</h3><p>Findings from the selected project folder</p></div><span class="diagnostic-count">@_detection.Diagnostics.Count item(s)</span></div>
-                    @foreach (var diagnostic in _detection.Diagnostics)
-                    {
-                        <div class="diagnostic-row">
-                            <span class="diagnostic-severity @SeverityCss(diagnostic.Severity)"></span>
-                            <div class="diagnostic-content"><strong>@diagnostic.Title</strong><p>@diagnostic.Message</p>@if (!string.IsNullOrWhiteSpace(diagnostic.RelativePath)){<code>@diagnostic.RelativePath</code>}</div>
-                        </div>
-                    }
-                </div>
-            }
-            @if (_detection.Status == WorkspaceDetectionStatus.NotFound)
-            {
-                <div class="next-step-card">
-                    <div class="next-step-icon">✦</div>
-                    <div class="next-step-copy"><strong>No team communication exists yet.</strong><p>Create a new AI Team workspace. Existing project files will not be overwritten.</p></div>
-                    <button class="button button-primary" @onclick="OpenInitializationPreviewAsync" disabled="@_isBusy">Start new team <span>→</span></button>
-                </div>
-            }
-            else if (_detection.Status == WorkspaceDetectionStatus.Ready)
-            {
-                <div class="ready-note"><span>✓</span><div><strong>Workspace detected successfully</strong><p>The collaboration configuration is ready. Manage AI systems, models, role policies and fallback chains from the Team & Roles section.</p></div><a class="button button-primary" href="/team">Manage team <span>→</span></a></div>
-            }
-            else
-            {
-                <div class="next-step-card next-step-warning"><div class="next-step-icon">!</div><div class="next-step-copy"><strong>This workspace needs attention.</strong><p>AI Team Hub has not changed any project files. Resolve the listed issues before using this workspace.</p></div></div>
-            }
+            <details open="@(detection.Status is not (WorkspaceDetectionStatus.Ready or WorkspaceDetectionStatus.NotFound))">
+                <summary>@Ui.T("home.details") (@detection.Diagnostics.Count)</summary>
+                @foreach (var item in detection.Diagnostics)
+                {
+                    <div class="diagnostic-row" dir="ltr">
+                        <span class="diagnostic-severity @SeverityCss(item.Severity)"></span>
+                        <div class="diagnostic-content"><strong>@item.Title</strong><p>@item.Message</p>@if (!string.IsNullOrWhiteSpace(item.RelativePath)) {<code>@item.RelativePath</code>}</div>
+                    </div>
+                }
+            </details>
         }
     </section>
 }
-
-<div class="lower-grid">
-    <section class="panel-card recent-card">
-        <div class="section-title-row"><div><div class="eyebrow">QUICK ACCESS</div><h3>Recent projects</h3><p>Folders opened on this computer</p></div><span class="small-count">@_recentProjects.Count</span></div>
-        @if (_recentProjects.Count == 0)
-        {
-            <div class="empty-recent"><div class="empty-recent-icon">◫</div><strong>No recent projects</strong><span>Projects you open will appear here.</span></div>
-        }
-        else
-        {
-            @foreach (var project in _recentProjects)
-            {
-                <button class="recent-item" @onclick="() => OpenRecentAsync(project.ProjectPath)">
-                    <span class="recent-folder">▰</span><span class="recent-details"><strong>@project.DisplayName</strong><small>@project.ProjectPath</small></span><span class="recent-status @StatusCss(project.LastKnownStatus)">@project.LastKnownStatus</span><span class="recent-arrow">→</span>
-                </button>
-            }
-        }
-    </section>
-    <section class="panel-card scope-card">
-        <div class="eyebrow">CURRENT BUILD</div><h3>What is working now?</h3>
-        <div class="scope-list">
-            <div><span class="scope-check">✓</span><span><strong>Project folder selection</strong><small>Native Windows folder picker</small></span><span class="scope-state">READY</span></div>
-            <div><span class="scope-check">✓</span><span><strong>Workspace detection</strong><small>Known markers only; no recursive scan</small></span><span class="scope-state">READY</span></div>
-            <div><span class="scope-check">✓</span><span><strong>Safe new-team setup</strong><small>Preview + no-overwrite initialization</small></span><span class="scope-state">READY</span></div>
-            <div><span class="scope-check">✓</span><span><strong>Team & configuration management</strong><small>AI systems, model profiles, roles and fallback chains</small></span><span class="scope-state">READY</span></div>
-            <div><span class="scope-pending">○</span><span><strong>Tasks & communication UI</strong><small>Planned for upcoming milestones</small></span><span class="scope-state pending">NEXT</span></div>
-        </div>
-    </section>
-</div>
-
-@if (_showInitializeDialog)
+else if (!_isBusy)
 {
-    <div class="modal-backdrop" @onclick="CloseInitializeDialog">
-        <section class="modal-card" @onclick:stopPropagation="true">
-            <div class="modal-header"><div><div class="eyebrow">NEW COLLABORATION WORKSPACE</div><h2>Start your AI team</h2></div><button class="modal-close" @onclick="CloseInitializeDialog">×</button></div>
-            <p class="modal-description">This will add the AI Team collaboration kit to the selected project. Existing files will never be overwritten.</p>
-            <label class="field-label" for="teamName">Team name</label>
-            <input id="teamName" class="text-field" @bind="_teamName" maxlength="100" placeholder="e.g. Project AI Team" />
-            @if (_initializationPreview is not null)
+    <section class="panel-card">
+        <p>@Ui.T("home.empty")</p>
+    </section>
+}
+
+<section class="panel-card recent-card">
+    <h3>@Ui.T("home.recent")</h3>
+    @if (_recent.Count == 0)
+    {
+        <p class="page-subtitle">@Ui.T("home.noRecent")</p>
+    }
+    @foreach (var item in _recent)
+    {
+        <button class="recent-item" @onclick="() => OpenProjectAsync(item.ProjectPath)" disabled="@_isBusy">
+            <span class="recent-details"><strong><bdi>@item.DisplayName</bdi></strong><small><bdi dir="ltr">@item.ProjectPath</bdi></small></span>
+            <span class="recent-status @StatusCss(item.LastKnownStatus)">@Ui.T($"status.{item.LastKnownStatus}")</span>
+        </button>
+    }
+</section>
+
+@if (_showDialog)
+{
+    <div class="modal-backdrop" @onclick="CloseDialog">
+        <section class="modal-card" role="dialog" aria-modal="true" aria-labelledby="new-team-title" @onclick:stopPropagation="true">
+            <h2 id="new-team-title">@Ui.T("new.title")</h2>
+            <p class="modal-description">@Ui.T("new.description")</p>
+            <label class="field-label" for="teamName">@Ui.T("new.name")</label>
+            <input id="teamName" class="text-field" dir="auto" maxlength="100" @bind="_teamName" @bind:event="oninput" />
+            @if (_preview is not null)
             {
-                <div class="preview-box">
-                    <div class="preview-heading"><strong>Files to be created</strong><span>@_initializationPreview.Files.Count files</span></div>
-                    <div class="preview-paths">@foreach (var file in _initializationPreview.Files.Take(8)){<code>@file.RelativePath</code>}@if (_initializationPreview.Files.Count > 8){<span>… and @(_initializationPreview.Files.Count - 8) more</span>}</div>
-                    @if (_initializationPreview.Conflicts.Count > 0)
-                    {
-                        <div class="conflict-message"><strong>Cannot initialize safely.</strong><span>Existing paths prevent safe creation: @string.Join(", ", _initializationPreview.Conflicts.Take(4))</span></div>
-                    }
-                </div>
+                <details class="preview-box">
+                    <summary>@Ui.T("new.files") (@_preview.Files.Count)</summary>
+                    <div class="preview-paths" dir="ltr">@foreach (var file in _preview.Files) {<code>@file.RelativePath</code>}</div>
+                </details>
+                @if (_preview.Conflicts.Count > 0)
+                {
+                    <div class="conflict-message"><strong>@Ui.T("new.conflicts")</strong><bdi dir="ltr">@string.Join(", ", _preview.Conflicts.Take(4))</bdi></div>
+                }
             }
-            @if (!string.IsNullOrWhiteSpace(_initializationError)){<div class="inline-error">@_initializationError</div>}
-            <div class="modal-actions"><button class="button button-secondary" @onclick="CloseInitializeDialog" disabled="@_isInitializing">Cancel</button><button class="button button-primary" @onclick="InitializeWorkspaceAsync" disabled="@(_isInitializing || _initializationPreview?.CanInitialize != true || string.IsNullOrWhiteSpace(_teamName))">@(_isInitializing ? "Creating…" : "Create workspace")</button></div>
-            <div class="modal-footnote"><span>⌑</span> Local files only. No Git commit, push, pull or AI-agent invocation will occur.</div>
+            @if (_dialogError is not null) {<div class="inline-error" dir="auto" role="alert">@_dialogError</div>}
+            <div class="modal-actions">
+                <button class="button button-secondary" @onclick="CloseDialog" disabled="@_isCreating">@Ui.T("new.cancel")</button>
+                <button class="button button-primary" @onclick="CreateAsync" disabled="@(_isCreating || _preview?.CanInitialize != true || string.IsNullOrWhiteSpace(_teamName))">@Ui.T(_isCreating ? "new.creating" : "new.create")</button>
+            </div>
         </section>
     </div>
 }
 
 @code {
-    private List<RecentProject> _recentProjects = [];
-    private RecentProject? _selectedProject;
-    private WorkspaceDetectionResult? _detection;
+    private List<RecentProject> _recent = [];
+    private WorkspaceInitializationPreview? _preview;
     private bool _isBusy;
-    private bool _isInitializing;
-    private bool _showInitializeDialog;
+    private bool _isCreating;
+    private bool _showDialog;
     private string _teamName = "Project AI Team";
-    private string? _globalError;
-    private string? _initializationError;
-    private string _busyMessage = "Opening project…";
-    private WorkspaceInitializationPreview? _initializationPreview;
+    private string? _error;
+    private string? _dialogError;
 
-    protected override async Task OnInitializedAsync() => await LoadRecentAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        Ui.Changed += Refresh;
+        await LoadRecentAsync();
+        // The session outlives this page, so reopen only when nothing is selected yet.
+        if (Session.SelectedProject is null && Ui.ReopenLastProject && _recent.Count > 0 && Directory.Exists(_recent[0].ProjectPath))
+            await OpenProjectAsync(_recent[0].ProjectPath);
+    }
 
     private async Task LoadRecentAsync()
     {
-        try { _recentProjects = (await RecentProjectStore.GetRecentAsync()).ToList(); }
-        catch (Exception ex) { _globalError = "Could not load recent projects: " + ex.Message; }
+        try { _recent = (await RecentProjectStore.GetRecentAsync()).ToList(); }
+        catch (Exception ex) { _error = ex.Message; }
     }
 
     private async Task SelectProjectAsync()
@@ -179,102 +143,67 @@ else
             var path = await FolderPicker.PickFolderAsync();
             if (!string.IsNullOrWhiteSpace(path)) await OpenProjectAsync(path);
         }
-        catch (Exception ex) { _globalError = ex.Message; }
+        catch (Exception ex) { _error = ex.Message; }
     }
-
-    private async Task OpenRecentAsync(string path) => await OpenProjectAsync(path);
 
     private async Task OpenProjectAsync(string path)
     {
         _isBusy = true;
-        _busyMessage = "Inspecting project markers…";
-        _globalError = null;
+        _error = null;
         try
         {
             var result = await WorkspaceService.OpenProjectAsync(path);
-            _detection = result;
-            _selectedProject = new RecentProject(result.ProjectPath, new DirectoryInfo(result.ProjectPath).Name, DateTimeOffset.UtcNow, result.Status);
-            WorkspaceSession.SetProject(_selectedProject, result);
+            var project = new RecentProject(result.ProjectPath, new DirectoryInfo(result.ProjectPath).Name, DateTimeOffset.UtcNow, result.Status);
+            Session.SetProject(project, result);
             await LoadRecentAsync();
         }
-        catch (Exception ex) { _globalError = ex.Message; }
+        catch (Exception ex) { _error = ex.Message; }
         finally { _isBusy = false; }
     }
 
-    private async Task OpenInitializationPreviewAsync()
+    private async Task OpenDialogAsync()
     {
-        if (_selectedProject is null) return;
-        _initializationError = null;
-        try
-        {
-            _initializationPreview = await WorkspaceInitializer.PreviewAsync(_selectedProject.ProjectPath);
-            _showInitializeDialog = true;
-        }
-        catch (Exception ex) { _initializationError = ex.Message; _showInitializeDialog = true; }
+        if (Session.SelectedProject is null) return;
+        _dialogError = null;
+        _preview = null;
+        try { _preview = await WorkspaceInitializer.PreviewAsync(Session.SelectedProject.ProjectPath); }
+        catch (Exception ex) { _dialogError = ex.Message; }
+        _showDialog = true;
     }
 
-    private async Task InitializeWorkspaceAsync()
+    private async Task CreateAsync()
     {
-        if (_selectedProject is null || _initializationPreview?.CanInitialize != true) return;
-        _isInitializing = true;
-        _initializationError = null;
+        if (Session.SelectedProject is null || _preview?.CanInitialize != true) return;
+        var path = Session.SelectedProject.ProjectPath;
+        _isCreating = true;
+        _dialogError = null;
         try
         {
-            var result = await WorkspaceInitializer.InitializeAsync(_selectedProject.ProjectPath, _teamName);
+            var result = await WorkspaceInitializer.InitializeAsync(path, _teamName);
             if (!result.Succeeded)
             {
-                _initializationError = string.Join(Environment.NewLine, result.Diagnostics);
-                _initializationPreview = await WorkspaceInitializer.PreviewAsync(_selectedProject.ProjectPath);
+                _dialogError = string.Join(Environment.NewLine, result.Diagnostics);
+                _preview = await WorkspaceInitializer.PreviewAsync(path);
                 return;
             }
-            _showInitializeDialog = false;
-            await OpenProjectAsync(_selectedProject.ProjectPath);
+            _showDialog = false;
+            await OpenProjectAsync(path);
         }
-        catch (Exception ex) { _initializationError = ex.Message; }
-        finally { _isInitializing = false; }
+        catch (Exception ex) { _dialogError = ex.Message; }
+        finally { _isCreating = false; }
     }
 
-    private void CloseInitializeDialog()
+    private void CloseDialog()
     {
-        if (_isInitializing) return;
-        _showInitializeDialog = false;
-        _initializationError = null;
+        if (!_isCreating) _showDialog = false;
     }
 
     private static string StatusCss(WorkspaceDetectionStatus status) => status switch
     {
         WorkspaceDetectionStatus.Ready => "success",
-        WorkspaceDetectionStatus.NeedsMigration => "warning",
-        WorkspaceDetectionStatus.Partial => "warning",
+        WorkspaceDetectionStatus.NeedsMigration or WorkspaceDetectionStatus.Partial => "warning",
         WorkspaceDetectionStatus.Conflict => "danger",
         _ => "neutral"
-    };
-
-    private static string StatusIcon(WorkspaceDetectionStatus status) => status switch
-    {
-        WorkspaceDetectionStatus.Ready => "✓",
-        WorkspaceDetectionStatus.NeedsMigration => "↻",
-        WorkspaceDetectionStatus.Partial => "!",
-        WorkspaceDetectionStatus.Conflict => "×",
-        _ => "○"
-    };
-
-    private static string StatusTitle(WorkspaceDetectionStatus status) => status switch
-    {
-        WorkspaceDetectionStatus.Ready => "AI Team workspace detected",
-        WorkspaceDetectionStatus.NeedsMigration => "Migration required",
-        WorkspaceDetectionStatus.Partial => "Partial installation detected",
-        WorkspaceDetectionStatus.Conflict => "Workspace conflict detected",
-        _ => "No AI Team workspace found"
-    };
-
-    private static string StatusDescription(WorkspaceDetectionStatus status) => status switch
-    {
-        WorkspaceDetectionStatus.Ready => "The expected collaboration files are present.",
-        WorkspaceDetectionStatus.NeedsMigration => "This workspace uses an older layout or schema and must be migrated before editing.",
-        WorkspaceDetectionStatus.Partial => "Some collaboration markers exist, but required files are missing or invalid.",
-        WorkspaceDetectionStatus.Conflict => "Multiple or unsupported collaboration layouts were found. No files were changed.",
-        _ => "This project folder is ready for a new collaboration workspace."
     };
 
     private static string SeverityCss(DiagnosticSeverity severity) => severity switch
@@ -284,5 +213,6 @@ else
         _ => "severity-info"
     };
 
-    public void Dispose() { }
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Ui.Changed -= Refresh;
 }

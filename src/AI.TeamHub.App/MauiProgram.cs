@@ -1,3 +1,4 @@
+using AI.TeamHub.App.Services;
 using AI.TeamHub.Application.Abstractions;
 using AI.TeamHub.Application.Services;
 using AI.TeamHub.Infrastructure.Detection;
@@ -19,6 +20,7 @@ public static class MauiProgram
         builder.UseMauiApp<App>();
 
         builder.Services.AddMauiBlazorWebView();
+        builder.Services.AddSingleton<UiPreferences>();
         builder.Services.AddSingleton<IWorkspaceDetector, FileSystemWorkspaceDetector>();
         builder.Services.AddSingleton<IRecentProjectStore, JsonRecentProjectStore>();
         builder.Services.AddSingleton<IWorkspaceInitializer, EmbeddedTemplateWorkspaceInitializer>();

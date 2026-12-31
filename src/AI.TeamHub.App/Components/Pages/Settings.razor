@@ -1,0 +1,42 @@
+@page "/settings"
+@implements IDisposable
+@using AI.TeamHub.App.Services
+@inject UiPreferences Ui
+
+<PageTitle>AI Team Hub — @Ui.T("nav.settings")</PageTitle>
+
+<div class="page-heading">
+    <div>
+        <h1>@Ui.T("nav.settings")</h1>
+        <p class="page-subtitle">@Ui.T("settings.subtitle")</p>
+    </div>
+</div>
+
+<section class="panel-card settings-card">
+    <div class="setting-row">
+        <strong>@Ui.T("settings.theme")</strong>
+        <div class="segmented">
+            @foreach (var theme in Enum.GetValues<AppTheme>())
+            {
+                <button class="@(Ui.Theme == theme ? "active" : "")" aria-pressed="@(Ui.Theme == theme ? "true" : "false")" @onclick="() => Ui.SetTheme(theme)">@Ui.T($"settings.{theme}")</button>
+            }
+        </div>
+    </div>
+    <div class="setting-row">
+        <strong>@Ui.T("settings.language")</strong>
+        <div class="segmented">
+            <button class="@(Ui.IsArabic ? "" : "active")" aria-pressed="@(Ui.IsArabic ? "false" : "true")" lang="en" @onclick='() => Ui.SetLanguage("en")'>English</button>
+            <button class="@(Ui.IsArabic ? "active" : "")" aria-pressed="@(Ui.IsArabic ? "true" : "false")" lang="ar" @onclick='() => Ui.SetLanguage("ar")'>العربية</button>
+        </div>
+    </div>
+    <label class="setting-row">
+        <strong>@Ui.T("settings.reopen")</strong>
+        <input type="checkbox" checked="@Ui.ReopenLastProject" @onchange="e => Ui.SetReopenLastProject(e.Value is true)" />
+    </label>
+</section>
+
+@code {
+    protected override void OnInitialized() => Ui.Changed += Refresh;
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+    public void Dispose() => Ui.Changed -= Refresh;
+}
